@@ -3,20 +3,22 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Crisp stylized news card + pulse line -->
+    <!-- Concentric Obsidian Telemetry Radar + Pulse Emblem -->
     <path
-        android:fillColor="#38BDF8"
-        android:pathData="M30,32h48c2.2,0 4,1.8 4,4v36c0,2.2 -1.8,4 -4,4H30c-2.2,0 -4,-1.8 -4,-4V36c0,-2.2 1.8,-4 4,-4z" />
+        android:strokeColor="#1F2A3C"
+        android:strokeWidth="2.5"
+        android:pathData="M54,22 A32,32 0 1,1 53.99,22 Z" />
     <path
-        android:fillColor="#0F172A"
-        android:pathData="M32,38h44v32H32z" />
+        android:strokeColor="#3300E5FF"
+        android:strokeWidth="2"
+        android:pathData="M54,32 A22,22 0 1,1 53.99,32 Z" />
     <path
-        android:fillColor="#38BDF8"
-        android:pathData="M36,44h20v4H36z" />
+        android:strokeColor="#00E5FF"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M24,54 L38,54 L45,35 L54,73 L63,45 L69,54 L84,54" />
     <path
-        android:fillColor="#94A3B8"
-        android:pathData="M36,52h36v3H36zM36,58h30v3H36zM36,64h24v3H36z" />
-    <path
-        android:fillColor="#34D399"
-        android:pathData="M62,43h10v6H62z" />
+        android:fillColor="#10E88A"
+        android:pathData="M71,34 A4.5,4.5 0 1,1 70.99,34 Z" />
 </vector>

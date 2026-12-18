@@ -1,131 +1,109 @@
 package com.george.pulsefeed
 
-import android.content.Intent
-import android.net.Uri
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
-import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import androidx.fragment.app.Fragment
+import com.george.pulsefeed.grid.GridFragment
+import com.george.pulsefeed.lab.LabFragment
+import com.george.pulsefeed.radar.RadarFragment
+import com.george.pulsefeed.signals.SignalsFragment
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
-    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var fetchJob: Job? = null
+    private lateinit var headerModule: TextView
+    private lateinit var headerClock: TextView
 
-    private lateinit var swipeRefresh: SwipeRefreshLayout
-    private lateinit var recyclerView: RecyclerView
-    private lateinit var errorView: LinearLayout
-    private lateinit var errorText: TextView
-    private lateinit var adapter: NewsAdapter
+    private val gridFragment = GridFragment()
+    private val signalsFragment = SignalsFragment()
+    private val labFragment = LabFragment()
+    private val radarFragment = RadarFragment()
+    private var activeFragment: Fragment = gridFragment
 
-    private var currentFeed: FeedSource = RssFetcher.feeds.first()
+    private val clockHandler = Handler(Looper.getMainLooper())
+    private val clockFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val clockRunnable = object : Runnable {
+        override fun run() {
+            headerClock.text = "${clockFmt.format(Date())} NL"
+            clockHandler.postDelayed(this, 15_000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        swipeRefresh = findViewById(R.id.swipeRefresh)
-        recyclerView = findViewById(R.id.recyclerView)
-        errorView = findViewById(R.id.errorView)
-        errorText = findViewById(R.id.errorText)
-        val retryButton: MaterialButton = findViewById(R.id.retryButton)
-        val chipGroup: ChipGroup = findViewById(R.id.categoryChipGroup)
+        headerModule = findViewById(R.id.headerModule)
+        headerClock = findViewById(R.id.headerClock)
+        val pulseDot: View = findViewById(R.id.livePulseDot)
+        val bottomNav: BottomNavigationView = findViewById(R.id.bottomNav)
 
-        adapter = NewsAdapter(
-            onClick = { article -> openArticle(article) },
-            onLongClick = { article -> shareArticle(article) }
-        )
-
-        recyclerView.layoutManager = LinearLayoutManager(this)
-        recyclerView.adapter = adapter
-
-        RssFetcher.feeds.forEachIndexed { index, feed ->
-            val chip = Chip(this).apply {
-                id = View.generateViewId()
-                text = feed.label
-                isCheckable = true
-                isChecked = index == 0
-                setOnClickListener {
-                    if (currentFeed != feed) {
-                        currentFeed = feed
-                        loadFeed()
-                    }
-                }
-            }
-            chipGroup.addView(chip)
+        // Subtle telemetry heartbeat animation on live status dot
+        ObjectAnimator.ofFloat(pulseDot, View.ALPHA, 1f, 0.25f).apply {
+            duration = 1100
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            start()
         }
 
-        swipeRefresh.setOnRefreshListener { loadFeed() }
-        retryButton.setOnClickListener { loadFeed() }
+        if (savedInstanceState == null) {
+            supportFragmentManager.beginTransaction()
+                .add(R.id.fragmentContainer, radarFragment, "radar").hide(radarFragment)
+                .add(R.id.fragmentContainer, labFragment, "lab").hide(labFragment)
+                .add(R.id.fragmentContainer, signalsFragment, "signals").hide(signalsFragment)
+                .add(R.id.fragmentContainer, gridFragment, "grid")
+                .commit()
+        }
 
-        loadFeed()
-    }
-
-    private fun loadFeed() {
-        fetchJob?.cancel()
-        errorView.visibility = View.GONE
-        swipeRefresh.isRefreshing = true
-
-        val targetFeed = currentFeed
-        fetchJob = uiScope.launch {
-            try {
-                val articles = withContext(Dispatchers.IO) {
-                    RssFetcher.fetch(targetFeed)
+        bottomNav.setOnItemSelectedListener { item ->
+            when (item.itemId) {
+                R.id.nav_grid -> {
+                    switchTo(gridFragment, "GRID NL")
+                    true
                 }
-                swipeRefresh.isRefreshing = false
-                if (articles.isEmpty()) {
-                    showError("No stories found in ${targetFeed.sourceName}.")
-                } else {
-                    adapter.submitList(articles)
-                    recyclerView.scrollToPosition(0)
+                R.id.nav_signals -> {
+                    switchTo(signalsFragment, "SIGNALS")
+                    true
                 }
-            } catch (e: Exception) {
-                swipeRefresh.isRefreshing = false
-                showError("Couldn't load ${targetFeed.sourceName}.\n${e.localizedMessage ?: "Check your connection."}")
+                R.id.nav_lab -> {
+                    switchTo(labFragment, "SYSTEMS LAB")
+                    true
+                }
+                R.id.nav_radar -> {
+                    switchTo(radarFragment, "SKY RADAR")
+                    true
+                }
+                else -> false
             }
         }
     }
 
-    private fun showError(message: String) {
-        errorText.text = message
-        errorView.visibility = View.VISIBLE
+    private fun switchTo(target: Fragment, title: String) {
+        if (target === activeFragment) return
+        supportFragmentManager.beginTransaction()
+            .hide(activeFragment)
+            .show(target)
+            .commit()
+        activeFragment = target
+        headerModule.text = title
     }
 
-    private fun openArticle(article: NewsArticle) {
-        try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(article.link))
-            startActivity(intent)
-        } catch (_: Exception) {
-            Toast.makeText(this, "No browser app found to open link", Toast.LENGTH_SHORT).show()
-        }
+    override fun onResume() {
+        super.onResume()
+        clockHandler.post(clockRunnable)
     }
 
-    private fun shareArticle(article: NewsArticle) {
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, article.title)
-            putExtra(Intent.EXTRA_TEXT, "${article.title}\n${article.link}")
-        }
-        startActivity(Intent.createChooser(shareIntent, "Share article"))
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        uiScope.cancel()
+    override fun onPause() {
+        super.onPause()
+        clockHandler.removeCallbacks(clockRunnable)
     }
 }

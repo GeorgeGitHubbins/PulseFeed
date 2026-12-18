@@ -1,6 +1,27 @@
 <resources>
-    <color name="brand_primary">#1565C0</color>
-    <color name="brand_on_primary">#FFFFFF</color>
-    <color name="brand_secondary">#00897B</color>
-    <color name="ic_launcher_bg">#0F172A</color>
+    <!-- Obsidian Telemetry Design System -->
+    <color name="bg_canvas">#080B10</color>
+    <color name="bg_surface">#10151E</color>
+    <color name="bg_surface_elevated">#161D2A</color>
+    <color name="bg_nav_bar">#0C1018</color>
+
+    <color name="border_hairline">#1F2A3C</color>
+    <color name="border_active">#4400E5FF</color>
+
+    <color name="text_primary">#F1F5F9</color>
+    <color name="text_secondary">#8B9BB4</color>
+    <color name="text_muted">#526075</color>
+
+    <!-- Tactical Signal Accents -->
+    <color name="accent_cyan">#00E5FF</color>
+    <color name="accent_cyan_dim">#2200E5FF</color>
+    <color name="accent_emerald">#10E88A</color>
+    <color name="accent_emerald_dim">#2210E88A</color>
+    <color name="accent_amber">#FFB020</color>
+    <color name="accent_amber_dim">#22FFB020</color>
+    <color name="accent_coral">#FF4D6D</color>
+    <color name="accent_coral_dim">#22FF4D6D</color>
+    <color name="accent_violet">#A78BFA</color>
+
+    <color name="ic_launcher_bg">#080B10</color>
 </resources>

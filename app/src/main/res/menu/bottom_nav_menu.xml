@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_grid"
+        android:icon="@drawable/ic_nav_grid"
+        android:title="GRID" />
+    <item
+        android:id="@+id/nav_signals"
+        android:icon="@drawable/ic_nav_signals"
+        android:title="SIGNALS" />
+    <item
+        android:id="@+id/nav_lab"
+        android:icon="@drawable/ic_nav_lab"
+        android:title="LAB" />
+    <item
+        android:id="@+id/nav_radar"
+        android:icon="@drawable/ic_nav_radar"
+        android:title="RADAR" />
+</menu>
