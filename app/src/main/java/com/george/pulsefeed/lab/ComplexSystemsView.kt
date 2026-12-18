@@ -10,34 +10,37 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-enum class SimMode { BOIDS, PHYSARUM, SIR_WAVE }
+enum class SimMode { PENDULUM, BOIDS, PHYSARUM, SIR_WAVE }
 
 class ComplexSystemsView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
-    var mode: SimMode = SimMode.BOIDS
+    var mode: SimMode = SimMode.PENDULUM
         set(value) {
             field = value
             resetSimulation()
         }
 
     // Tunable parameters (0f..1f)
-    var paramPrimary: Float = 0.55f   // Cohesion / Trail Persistence / Contagion Radius
-    var paramSecondary: Float = 0.50f // Speed / Sensor Angle / Recovery Speed
+    var paramPrimary: Float = 0.55f   // Mass+Len ratio / Cohesion / Trail Mem / Contagion
+    var paramSecondary: Float = 0.15f // Damping / Velocity / Sensing / Recovery
     var sensorsEnabled: Boolean = true
 
     // Live hardware sensor inputs
-    var tiltX: Float = 0f // -1..1
-    var tiltY: Float = 0f // -1..1
+    var tiltX: Float = 0f // -1.5..1.5 (normalized g)
+    var tiltY: Float = 1f // +1.0 when held upright
+    var gyroZ: Float = 0f // rad/s around screen normal
     var magStrengthUt: Float = 45f
 
     var onHudUpdate: ((String) -> Unit)? = null
@@ -47,10 +50,22 @@ class ComplexSystemsView @JvmOverloads constructor(
     private var lastFpsTime = System.currentTimeMillis()
     private var currentFps = 60
 
-    // Touch attractor / spawner
+    // Touch attractor / spawner / bob grab
     private var touchActive = false
     private var touchX = 0f
     private var touchY = 0f
+
+    // --- CHAOTIC DOUBLE PENDULUM (RK4 Lagrangian) ---
+    private var theta1 = 2.15
+    private var theta2 = 2.55
+    private var omega1 = 0.0
+    private var omega2 = 0.0
+    private val maxTrail = 240
+    private val pendTrailX = FloatArray(maxTrail)
+    private val pendTrailY = FloatArray(maxTrail)
+    private val pendTrailSpd = FloatArray(maxTrail)
+    private var pendTrailHead = 0
+    private var pendTrailCount = 0
 
     // --- BOIDS & SIR Agents ---
     private class Agent(
@@ -61,7 +76,6 @@ class ComplexSystemsView @JvmOverloads constructor(
         var state: Int = 0, // 0=Susceptible/Boid, 1=Infected/Predator, 2=Recovered
         var timer: Int = 0
     )
-
     private val agents = mutableListOf<Agent>()
 
     // --- PHYSARUM Slime Mold ---
@@ -109,6 +123,25 @@ class ComplexSystemsView @JvmOverloads constructor(
         color = Color.parseColor("#FFB020")
         style = Paint.Style.FILL
     }
+    private val rodPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#CBD5E1")
+        strokeWidth = 5f
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val pivotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#64748B")
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+    }
+    private val gravArrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#5510E88A")
+        strokeWidth = 3f
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val pendTrailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = 4f
+        strokeCap = Paint.Cap.ROUND
+    }
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     private val frameRunnable = object : Runnable {
@@ -149,6 +182,14 @@ class ComplexSystemsView @JvmOverloads constructor(
         trailNext.fill(0f)
 
         when (mode) {
+            SimMode.PENDULUM -> {
+                theta1 = 2.0 + (Random.nextDouble() - 0.5) * 0.4
+                theta2 = 2.4 + (Random.nextDouble() - 0.5) * 0.5
+                omega1 = 0.0
+                omega2 = 0.0
+                pendTrailHead = 0
+                pendTrailCount = 0
+            }
             SimMode.BOIDS -> {
                 repeat(115) {
                     val ang = Random.nextFloat() * (2f * PI.toFloat())
@@ -167,7 +208,6 @@ class ComplexSystemsView @JvmOverloads constructor(
                     val r = Random.nextFloat() * (gridW * 0.38f)
                     moldAgents.add(MoldAgent(cx + cos(ang) * r, cy + sin(ang) * r, ang + PI.toFloat()))
                 }
-                // Seed 4 initial cities/food nodes
                 foodNodes.add(Pair(gridW * 0.25f, gridH * 0.28f))
                 foodNodes.add(Pair(gridW * 0.75f, gridH * 0.28f))
                 foodNodes.add(Pair(gridW * 0.28f, gridH * 0.72f))
@@ -190,6 +230,7 @@ class ComplexSystemsView @JvmOverloads constructor(
         if (w <= 0f || h <= 0f) return
 
         when (mode) {
+            SimMode.PENDULUM -> stepPendulum(w, h)
             SimMode.BOIDS -> stepBoids(w, h)
             SimMode.PHYSARUM -> stepPhysarum()
             SimMode.SIR_WAVE -> stepSir(w, h)
@@ -197,22 +238,139 @@ class ComplexSystemsView @JvmOverloads constructor(
 
         frameCount++
         val now = System.currentTimeMillis()
-        if (now - lastFpsTime >= 500) {
+        if (now - lastFpsTime >= 350) {
             currentFps = ((frameCount * 1000L) / (now - lastFpsTime).coerceAtLeast(1)).toInt()
             frameCount = 0
             lastFpsTime = now
             val hud = when (mode) {
-                SimMode.BOIDS -> "${currentFps} FPS • 115 BOIDS • MAG ${magStrengthUt.toInt()}μT"
-                SimMode.PHYSARUM -> "${currentFps} FPS • ${moldAgents.size} SLIME • ${foodNodes.size} NODES"
+                SimMode.PENDULUM -> {
+                    val gAngle = Math.toDegrees(atan2(tiltX.toDouble(), tiltY.toDouble())).toInt()
+                    String.format("%d FPS • TILT %d° • GYRO %.1f rad/s", currentFps, gAngle, gyroZ)
+                }
+                SimMode.BOIDS -> "$currentFps FPS • 115 BOIDS • MAG ${magStrengthUt.toInt()}μT"
+                SimMode.PHYSARUM -> "$currentFps FPS • ${moldAgents.size} SLIME • ${foodNodes.size} NODES"
                 SimMode.SIR_WAVE -> {
                     val s = agents.count { it.state == 0 }
                     val inf = agents.count { it.state == 1 }
                     val r = agents.count { it.state == 2 }
-                    "${currentFps} FPS • S:$s  I:$inf  R:$r"
+                    "$currentFps FPS • S:$s  I:$inf  R:$r"
                 }
             }
             onHudUpdate?.invoke(hud)
         }
+    }
+
+    // --- Double Pendulum RK4 with Tilt Gravity & Gyroscope Torque ---
+    private fun pendParams(): Triple<Double, Double, Double> {
+        val l1 = 1.0
+        val l2 = 0.55 + paramPrimary * 0.85 // 0.55 .. 1.40
+        val m2 = 0.45 + paramPrimary * 1.40 // 0.45 .. 1.85 (m1 = 1.0)
+        return Triple(l1, l2, m2)
+    }
+
+    private fun pendDerivatives(
+        t1: Double, t2: Double, w1: Double, w2: Double,
+        l1: Double, l2: Double, m1: Double, m2: Double,
+        gMag: Double, gAngle: Double
+    ): DoubleArray {
+        val a1 = t1 - gAngle
+        val a2 = t2 - gAngle
+        val delta = t1 - t2
+        val sinD = sin(delta)
+        val cosD = cos(delta)
+        val denom = 2.0 * m1 + m2 - m2 * cos(2.0 * delta)
+
+        val dw1 = (
+            -gMag * (2.0 * m1 + m2) * sin(a1)
+            - m2 * gMag * sin(a1 - 2.0 * a2)
+            - 2.0 * sinD * m2 * (w2 * w2 * l2 + w1 * w1 * l1 * cosD)
+        ) / (l1 * denom)
+
+        val dw2 = (
+            2.0 * sinD * (
+                w1 * w1 * l1 * (m1 + m2)
+                + gMag * (m1 + m2) * cos(a1)
+                + w2 * w2 * l2 * m2 * cosD
+            )
+        ) / (l2 * denom)
+
+        return doubleArrayOf(w1, w2, dw1, dw2)
+    }
+
+    private fun stepPendulum(w: Float, h: Float) {
+        val (l1, l2, m2) = pendParams()
+        val m1 = 1.0
+        val pivotX = w / 2f
+        val pivotY = h * 0.46f
+        val scale = min(w, h) * 0.21f
+
+        if (touchActive) {
+            // Pull pendulum smoothly toward finger
+            val dx = (touchX - pivotX).toDouble()
+            val dy = (touchY - pivotY).toDouble()
+            val targetAngle = atan2(dx, dy)
+            val prevT1 = theta1
+            val prevT2 = theta2
+            theta1 += (targetAngle - theta1) * 0.25
+            theta2 += (targetAngle - theta2) * 0.35
+            omega1 = ((theta1 - prevT1) * 18.0).coerceIn(-12.0, 12.0)
+            omega2 = ((theta2 - prevT2) * 20.0).coerceIn(-15.0, 15.0)
+        } else {
+            val gx = if (sensorsEnabled) tiltX.toDouble() else 0.0
+            val gy = if (sensorsEnabled) tiltY.toDouble() else 1.0
+            val gNorm = hypot(gx, gy).coerceIn(0.25, 1.8)
+            val gMag = 14.5 * gNorm
+            val gAngle = atan2(gx, gy) // 0 = straight down when upright
+
+            // Gyroscope wrist twist injects angular impulse into both arms
+            if (sensorsEnabled && abs(gyroZ) > 0.08f) {
+                omega1 += gyroZ * 0.14
+                omega2 -= gyroZ * 0.10
+            }
+
+            // 4 substeps of RK4 for rock-solid energy stability
+            val dt = 0.0085
+            repeat(4) {
+                val k1 = pendDerivatives(theta1, theta2, omega1, omega2, l1, l2, m1, m2, gMag, gAngle)
+                val k2 = pendDerivatives(
+                    theta1 + 0.5 * dt * k1[0], theta2 + 0.5 * dt * k1[1],
+                    omega1 + 0.5 * dt * k1[2], omega2 + 0.5 * dt * k1[3],
+                    l1, l2, m1, m2, gMag, gAngle
+                )
+                val k3 = pendDerivatives(
+                    theta1 + 0.5 * dt * k2[0], theta2 + 0.5 * dt * k2[1],
+                    omega1 + 0.5 * dt * k2[2], omega2 + 0.5 * dt * k2[3],
+                    l1, l2, m1, m2, gMag, gAngle
+                )
+                val k4 = pendDerivatives(
+                    theta1 + dt * k3[0], theta2 + dt * k3[1],
+                    omega1 + dt * k3[2], omega2 + dt * k3[3],
+                    l1, l2, m1, m2, gMag, gAngle
+                )
+
+                theta1 += (dt / 6.0) * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0])
+                theta2 += (dt / 6.0) * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])
+                omega1 += (dt / 6.0) * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2])
+                omega2 += (dt / 6.0) * (k1[3] + 2 * k2[3] + 2 * k3[3] + k4[3])
+            }
+
+            // Configurable damping (0 = near-perpetual chaos, 1 = smooth viscous settle)
+            val damping = 1.0 - (paramSecondary * 0.022)
+            omega1 = (omega1 * damping).coerceIn(-22.0, 22.0)
+            omega2 = (omega2 * damping).coerceIn(-28.0, 28.0)
+        }
+
+        // Record bob 2 position in ring buffer for phase ribbon trail
+        val x1 = pivotX + (l1 * scale * sin(theta1)).toFloat()
+        val y1 = pivotY + (l1 * scale * cos(theta1)).toFloat()
+        val x2 = x1 + (l2 * scale * sin(theta2)).toFloat()
+        val y2 = y1 + (l2 * scale * cos(theta2)).toFloat()
+
+        pendTrailX[pendTrailHead] = x2
+        pendTrailY[pendTrailHead] = y2
+        pendTrailSpd[pendTrailHead] = (abs(omega2) / 14.0).toFloat().coerceIn(0f, 1f)
+        pendTrailHead = (pendTrailHead + 1) % maxTrail
+        if (pendTrailCount < maxTrail) pendTrailCount++
     }
 
     private fun stepBoids(w: Float, h: Float) {
@@ -235,7 +393,6 @@ class ComplexSystemsView @JvmOverloads constructor(
                     val dy = o.y - a.y
                     val d2 = dx * dx + dy * dy
                     if (o.state == 1 && d2 < 14000f && d2 > 1f) {
-                        // Flee predator
                         val d = sqrt(d2)
                         a.vx -= (dx / d) * 0.65f
                         a.vy -= (dy / d) * 0.65f
@@ -256,7 +413,6 @@ class ComplexSystemsView @JvmOverloads constructor(
                     a.vy += sepY + (aliY / neighbors - a.vy) * 0.05f + (cohY / neighbors - a.y) * cohesionWeight
                 }
             } else {
-                // Predator chases nearest boid
                 var bestDist = Float.MAX_VALUE
                 var tx = w / 2f; var ty = h / 2f
                 for (o in agents) {
@@ -312,7 +468,6 @@ class ComplexSystemsView @JvmOverloads constructor(
         val stepSize = 1.05f + paramSecondary * 0.7f
         val decay = 0.84f + paramPrimary * 0.13f
 
-        // Reinforce food nodes
         for ((fx, fy) in foodNodes) {
             val ix = fx.toInt().coerceIn(1, gridW - 2)
             val iy = fy.toInt().coerceIn(1, gridH - 2)
@@ -323,7 +478,6 @@ class ComplexSystemsView @JvmOverloads constructor(
             }
         }
 
-        // Move slime agents
         for (m in moldAgents) {
             val f = sampleTrail(m.x + cos(m.angle) * sensorDist, m.y + sin(m.angle) * sensorDist)
             val l = sampleTrail(m.x + cos(m.angle - sensorAngle) * sensorDist, m.y + sin(m.angle - sensorAngle) * sensorDist)
@@ -337,10 +491,8 @@ class ComplexSystemsView @JvmOverloads constructor(
             }
 
             if (sensorsEnabled) {
-                val gx = tiltX * 0.18f
-                val gy = tiltY * 0.18f
-                m.x += cos(m.angle) * stepSize + gx
-                m.y += sin(m.angle) * stepSize + gy
+                m.x += cos(m.angle) * stepSize + tiltX * 0.18f
+                m.y += sin(m.angle) * stepSize + tiltY * 0.18f
             } else {
                 m.x += cos(m.angle) * stepSize
                 m.y += sin(m.angle) * stepSize
@@ -359,7 +511,6 @@ class ComplexSystemsView @JvmOverloads constructor(
             trail[idx] = (trail[idx] + 0.55f).coerceAtMost(1f)
         }
 
-        // Diffuse & evaporate
         for (y in 1 until gridH - 1) {
             val row = y * gridW
             for (x in 1 until gridW - 1) {
@@ -405,13 +556,10 @@ class ComplexSystemsView @JvmOverloads constructor(
 
             if (a.state == 1) {
                 a.timer++
-                if (a.timer > recoverFrames) {
-                    a.state = 2
-                }
+                if (a.timer > recoverFrames) a.state = 2
             }
         }
 
-        // Spatial contagion
         for (i in agents.indices) {
             val a = agents[i]
             if (a.state != 1) continue
@@ -432,6 +580,7 @@ class ComplexSystemsView @JvmOverloads constructor(
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
         when (mode) {
+            SimMode.PENDULUM -> drawPendulum(canvas)
             SimMode.PHYSARUM -> {
                 canvas.drawBitmap(trailBitmap, null, destRect, bitmapPaint)
                 val sx = width.toFloat() / gridW
@@ -454,9 +603,7 @@ class ComplexSystemsView @JvmOverloads constructor(
                         canvas.drawCircle(a.x, a.y, 22f, haloPaint)
                     }
                 }
-                if (touchActive) {
-                    canvas.drawCircle(touchX, touchY, 55f, touchPaint)
-                }
+                if (touchActive) canvas.drawCircle(touchX, touchY, 55f, touchPaint)
             }
             SimMode.SIR_WAVE -> {
                 drawSubtleGrid(canvas)
@@ -473,6 +620,59 @@ class ComplexSystemsView @JvmOverloads constructor(
                 }
             }
         }
+    }
+
+    private fun drawPendulum(canvas: Canvas) {
+        drawSubtleGrid(canvas)
+        val (l1, l2, m2) = pendParams()
+        val pivotX = width / 2f
+        val pivotY = height * 0.46f
+        val scale = min(width, height) * 0.21f
+
+        // Subtle live gravity vector indicator from pivot
+        if (sensorsEnabled) {
+            val gLen = 58f
+            val gNorm = hypot(tiltX, tiltY).coerceAtLeast(0.1f)
+            val gx = (tiltX / gNorm) * gLen
+            val gy = (tiltY / gNorm) * gLen
+            canvas.drawLine(pivotX, pivotY, pivotX + gx, pivotY + gy, gravArrowPaint)
+            canvas.drawCircle(pivotX + gx, pivotY + gy, 4f, recoveredPaint)
+        }
+
+        // Chaotic ribbon trail behind bob 2
+        if (pendTrailCount > 2) {
+            val startIdx = (pendTrailHead - pendTrailCount + maxTrail) % maxTrail
+            for (i in 1 until pendTrailCount) {
+                val i0 = (startIdx + i - 1) % maxTrail
+                val i1 = (startIdx + i) % maxTrail
+                val age = i.toFloat() / pendTrailCount
+                val spd = pendTrailSpd[i1]
+                val r = (0 + spd * 255).toInt().coerceIn(0, 255)
+                val g = (229 - spd * 150).toInt().coerceIn(40, 229)
+                val b = (255 - spd * 145).toInt().coerceIn(80, 255)
+                pendTrailPaint.color = Color.argb((age * 215).toInt(), r, g, b)
+                pendTrailPaint.strokeWidth = 2f + age * 3.5f
+                canvas.drawLine(pendTrailX[i0], pendTrailY[i0], pendTrailX[i1], pendTrailY[i1], pendTrailPaint)
+            }
+        }
+
+        val x1 = pivotX + (l1 * scale * sin(theta1)).toFloat()
+        val y1 = pivotY + (l1 * scale * cos(theta1)).toFloat()
+        val x2 = x1 + (l2 * scale * sin(theta2)).toFloat()
+        val y2 = y1 + (l2 * scale * cos(theta2)).toFloat()
+
+        // Pivot crosshair
+        canvas.drawCircle(pivotX, pivotY, 12f, pivotPaint)
+
+        // Rods
+        canvas.drawLine(pivotX, pivotY, x1, y1, rodPaint)
+        canvas.drawLine(x1, y1, x2, y2, rodPaint)
+
+        // Bob 1 (Cyan) & Bob 2 (Amber/Coral scaled by mass)
+        canvas.drawCircle(x1, y1, 14f, boidPaint)
+        val r2 = (11f + m2 * 7.5).toFloat()
+        canvas.drawCircle(x2, y2, r2 + 8f, haloPaint)
+        canvas.drawCircle(x2, y2, r2, foodPaint)
     }
 
     private fun drawSubtleGrid(canvas: Canvas) {
@@ -501,7 +701,6 @@ class ComplexSystemsView @JvmOverloads constructor(
                     if (foodNodes.size >= 10) foodNodes.removeAt(0)
                     foodNodes.add(Pair(gx, gy))
                 } else if (mode == SimMode.SIR_WAVE) {
-                    // Spark local outbreak at touch point
                     for (a in agents) {
                         if (hypot(a.x - touchX, a.y - touchY) < 110f) {
                             a.state = 1

@@ -1,22 +1,16 @@
 package com.george.pulsefeed.radar
 
-import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Context
-import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.location.LocationManager
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -33,12 +27,20 @@ import java.util.Locale
 
 class RadarFragment : Fragment(), SensorEventListener {
 
+    private data class RadarSector(val name: String, val lat: Double, val lon: Double)
+
+    private val sectors = listOf(
+        RadarSector("DEN HAAG", 52.0705, 4.3007),
+        RadarSector("AMSTERDAM", 52.3676, 4.9041),
+        RadarSector("ROTTERDAM", 51.9244, 4.4777),
+        RadarSector("GRONINGEN", 53.2194, 6.5665),
+        RadarSector("PORTO", 41.1579, -8.6291),
+        RadarSector("LONDON", 51.5074, -0.1278)
+    )
+    private var sectorIdx = 0
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var fetchJob: Job? = null
-
-    private var centerLat = 52.0705
-    private var centerLon = 4.3007
-    private var locationLabel = "DEN HAAG"
 
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var coordsText: TextView
@@ -53,18 +55,6 @@ class RadarFragment : Fragment(), SensorEventListener {
     private var rotSensor: Sensor? = null
     private val rotMatrix = FloatArray(9)
     private val orientation = FloatArray(3)
-
-    private val locationPermLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { perms ->
-        val granted = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted) {
-            lockGpsAndScan()
-        } else {
-            Toast.makeText(requireContext(), "Using default Den Haag coordinates", Toast.LENGTH_SHORT).show()
-        }
-    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -81,7 +71,7 @@ class RadarFragment : Fragment(), SensorEventListener {
         aircraftContainer = view.findViewById(R.id.aircraftListContainer)
         marineText = view.findViewById(R.id.radarMarineText)
         quakeText = view.findViewById(R.id.radarQuakeText)
-        val btnGps: TextView = view.findViewById(R.id.btnGpsLock)
+        val btnCitySwitch: TextView = view.findViewById(R.id.btnCitySwitch)
 
         sensorManager = requireContext().getSystemService(Context.SENSOR_SERVICE) as SensorManager
         rotSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
@@ -92,46 +82,34 @@ class RadarFragment : Fragment(), SensorEventListener {
         )
         swipeRefresh.setOnRefreshListener { scanRadar() }
 
-        btnGps.setOnClickListener {
-            val ctx = requireContext()
-            val hasCoarse = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            val hasFine = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            if (hasCoarse || hasFine) {
-                lockGpsAndScan()
-            } else {
-                locationPermLauncher.launch(
-                    arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
-                )
-            }
+        btnCitySwitch.setOnClickListener {
+            sectorIdx = (sectorIdx + 1) % sectors.size
+            updateSectorHeader()
+            scanRadar()
         }
 
+        updateSectorHeader()
         scanRadar()
     }
 
-    @SuppressLint("MissingPermission")
-    private fun lockGpsAndScan() {
-        val lm = requireContext().getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val loc = lm.getLastKnownLocation(LocationManager.FUSED_PROVIDER)
-            ?: lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-            ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-        if (loc != null) {
-            centerLat = loc.latitude
-            centerLon = loc.longitude
-            locationLabel = "GPS LOCK"
-            coordsText.text = String.format(Locale.US, "%.2f°N %.2f°E • %s", centerLat, centerLon, locationLabel)
-            scanRadar()
-        } else {
-            Toast.makeText(requireContext(), "GPS fix unavailable, scanning Den Haag", Toast.LENGTH_SHORT).show()
-            scanRadar()
-        }
+    private fun updateSectorHeader() {
+        val s = sectors[sectorIdx]
+        val ns = if (s.lat >= 0) "N" else "S"
+        val ew = if (s.lon >= 0) "E" else "W"
+        coordsText.text = String.format(
+            Locale.US,
+            "%.2f°%s %.2f°%s • %s",
+            kotlin.math.abs(s.lat), ns, kotlin.math.abs(s.lon), ew, s.name
+        )
     }
 
     private fun scanRadar() {
+        val s = sectors[sectorIdx]
         fetchJob?.cancel()
         swipeRefresh.isRefreshing = true
         fetchJob = scope.launch {
             try {
-                val snap = withContext(Dispatchers.IO) { RadarFetcher.fetch(centerLat, centerLon) }
+                val snap = withContext(Dispatchers.IO) { RadarFetcher.fetch(s.lat, s.lon) }
                 bindSnapshot(snap)
             } catch (e: CancellationException) {
                 throw e
@@ -217,11 +195,6 @@ class RadarFragment : Fragment(), SensorEventListener {
         rotSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
     }
 
-    private fun deactivate() {
-        radarView.stopSweep()
-        sensorManager?.unregisterListener(this)
-    }
-
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
             SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
@@ -233,6 +206,11 @@ class RadarFragment : Fragment(), SensorEventListener {
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+    private fun deactivate() {
+        radarView.stopSweep()
+        sensorManager?.unregisterListener(this)
+    }
 
     override fun onDestroyView() {
         super.onDestroyView()

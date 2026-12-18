@@ -15,42 +15,56 @@
         android:paddingHorizontal="12dp"
         android:paddingVertical="8dp">
 
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/labModeGroup"
+        <HorizontalScrollView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            app:selectionRequired="true"
-            app:singleLine="true"
-            app:singleSelection="true">
+            android:scrollbars="none">
 
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chipBoids"
-                style="@style/PulseChip"
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/labModeGroup"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="BOIDS" />
+                app:selectionRequired="true"
+                app:singleLine="true"
+                app:singleSelection="true">
 
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chipPhysarum"
-                style="@style/PulseChip"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="SLIME NET" />
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipPendulum"
+                    style="@style/PulseChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="PENDULUM" />
 
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chipSir"
-                style="@style/PulseChip"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="SIR WAVE" />
-        </com.google.android.material.chip.ChipGroup>
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipBoids"
+                    style="@style/PulseChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="BOIDS" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipPhysarum"
+                    style="@style/PulseChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="SLIME NET" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipSir"
+                    style="@style/PulseChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="SIR WAVE" />
+            </com.google.android.material.chip.ChipGroup>
+        </HorizontalScrollView>
 
         <TextView
             android:id="@+id/btnLabReset"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
             android:background="@drawable/bg_surface_pill"
             android:fontFamily="monospace"
             android:paddingHorizontal="10dp"
@@ -83,7 +97,7 @@
             android:fontFamily="monospace"
             android:paddingHorizontal="10dp"
             android:paddingVertical="4dp"
-            android:text="60 FPS • BOIDS"
+            android:text="60 FPS • DOUBLE PENDULUM"
             android:textColor="@color/accent_emerald"
             android:textSize="10sp" />
 
@@ -97,7 +111,7 @@
             android:fontFamily="monospace"
             android:paddingHorizontal="10dp"
             android:paddingVertical="4dp"
-            android:text="TOUCH TO ATTRACT • TILT TO STEER"
+            android:text="TILT &amp; TWIST PHONE • DRAG BOB TO FLICK"
             android:textColor="@color/text_secondary"
             android:textSize="10sp" />
     </FrameLayout>
@@ -126,7 +140,7 @@
                     android:layout_width="96dp"
                     android:layout_height="wrap_content"
                     android:fontFamily="monospace"
-                    android:text="COHESION"
+                    android:text="MASS / LEN"
                     android:textColor="@color/text_secondary"
                     android:textSize="10sp" />
 
@@ -166,7 +180,7 @@
                     android:layout_width="96dp"
                     android:layout_height="wrap_content"
                     android:fontFamily="monospace"
-                    android:text="VELOCITY"
+                    android:text="DAMPING"
                     android:textColor="@color/text_secondary"
                     android:textSize="10sp" />
 
@@ -176,7 +190,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:max="100"
-                    android:progress="50"
+                    android:progress="15"
                     android:progressTint="@color/accent_emerald"
                     android:thumbTint="@color/accent_emerald" />
             </LinearLayout>

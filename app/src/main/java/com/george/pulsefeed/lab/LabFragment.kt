@@ -24,10 +24,13 @@ class LabFragment : Fragment(), SensorEventListener {
     private lateinit var hintText: TextView
     private lateinit var slider1Label: TextView
     private lateinit var slider2Label: TextView
+    private lateinit var sliderPrimary: SeekBar
+    private lateinit var sliderSecondary: SeekBar
     private lateinit var btnSensors: TextView
 
     private var sensorManager: SensorManager? = null
     private var accelSensor: Sensor? = null
+    private var gyroSensor: Sensor? = null
     private var magSensor: Sensor? = null
     private var isTabVisible = false
 
@@ -44,38 +47,58 @@ class LabFragment : Fragment(), SensorEventListener {
         slider1Label = view.findViewById(R.id.slider1Label)
         slider2Label = view.findViewById(R.id.slider2Label)
         btnSensors = view.findViewById(R.id.btnSensorsToggle)
+        sliderPrimary = view.findViewById(R.id.sliderPrimary)
+        sliderSecondary = view.findViewById(R.id.sliderSecondary)
 
+        val chipPendulum: Chip = view.findViewById(R.id.chipPendulum)
         val chipBoids: Chip = view.findViewById(R.id.chipBoids)
         val chipPhysarum: Chip = view.findViewById(R.id.chipPhysarum)
         val chipSir: Chip = view.findViewById(R.id.chipSir)
         val btnReset: TextView = view.findViewById(R.id.btnLabReset)
-        val sliderPrimary: SeekBar = view.findViewById(R.id.sliderPrimary)
-        val sliderSecondary: SeekBar = view.findViewById(R.id.sliderSecondary)
 
         sensorManager = requireContext().getSystemService(Context.SENSOR_SERVICE) as SensorManager
         accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
         magSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+
+        simView.mode = SimMode.PENDULUM
+        simView.paramPrimary = 0.55f
+        simView.paramSecondary = 0.15f
 
         simView.onHudUpdate = { hud ->
             hudText.text = hud
         }
 
+        chipPendulum.setOnClickListener {
+            simView.mode = SimMode.PENDULUM
+            slider1Label.text = "MASS / LEN"
+            slider2Label.text = "DAMPING"
+            sliderPrimary.progress = 55
+            sliderSecondary.progress = 15
+            hintText.text = "TILT & TWIST PHONE • DRAG BOB TO FLICK"
+        }
         chipBoids.setOnClickListener {
             simView.mode = SimMode.BOIDS
             slider1Label.text = "COHESION"
             slider2Label.text = "VELOCITY"
+            sliderPrimary.progress = 55
+            sliderSecondary.progress = 50
             hintText.text = "TOUCH TO ATTRACT • TILT TO STEER • MAGNETS WARP"
         }
         chipPhysarum.setOnClickListener {
             simView.mode = SimMode.PHYSARUM
             slider1Label.text = "TRAIL MEM"
             slider2Label.text = "SENSING"
+            sliderPrimary.progress = 60
+            sliderSecondary.progress = 50
             hintText.text = "TAP TO DROP FOOD NODES • WATCH NETWORKS FORM"
         }
         chipSir.setOnClickListener {
             simView.mode = SimMode.SIR_WAVE
             slider1Label.text = "CONTAGION"
             slider2Label.text = "RECOVERY"
+            sliderPrimary.progress = 55
+            sliderSecondary.progress = 45
             hintText.text = "TAP ANYWHERE TO SPARK AN OUTBREAK WAVE"
         }
 
@@ -132,6 +155,7 @@ class LabFragment : Fragment(), SensorEventListener {
     private fun activate() {
         simView.start()
         accelSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        gyroSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         magSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
     }
 
@@ -143,8 +167,11 @@ class LabFragment : Fragment(), SensorEventListener {
     override fun onSensorChanged(event: SensorEvent) {
         when (event.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> {
-                simView.tiltX = (-event.values[0] / 9.8f).coerceIn(-1f, 1f)
-                simView.tiltY = (event.values[1] / 9.8f).coerceIn(-1f, 1f)
+                simView.tiltX = (-event.values[0] / 9.8f).coerceIn(-1.5f, 1.5f)
+                simView.tiltY = (event.values[1] / 9.8f).coerceIn(-1.5f, 1.5f)
+            }
+            Sensor.TYPE_GYROSCOPE -> {
+                simView.gyroZ = event.values[2]
             }
             Sensor.TYPE_MAGNETIC_FIELD -> {
                 val x = event.values[0]
